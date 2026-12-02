@@ -128,25 +128,6 @@ def urlAssign(
         url='file:///'+url.replace('\\','/')
     elif os.sep!='/':
         url=url.replace(os.sep,'/')
-    # url is always using '/' as the separator from here on out
-    #isAbsolutePath=url[0]=='/' or isWindowsAbsolutePath
-    # check for things that should be transformed to fragments, specifically,
-    # file.txt:10-11 should be handled by RFC-5147
-    # https://datatracker.ietf.org/doc/html/rfc5147
-    resourceAndFrag=url.rsplit('/',1)[-1].split(':',1)
-    if len(resourceAndFrag)>1:
-        fileFrag=resourceAndFrag[-1]\
-            .replace(',',' ')\
-            .replace(':',' ')\
-            .replace(';',' ')\
-            .split()
-        urlFrag:typing.List[str]=[]
-        if len(fileFrag)>0:
-            urlFrag.append(f"line={fileFrag[0].replace('-',',')}")
-            if len(fileFrag)>1:
-                urlFrag.append(f"char={fileFrag[1].replace('-',',')}")
-        frag=';'.join(urlFrag)
-        url=f"{url.rsplit('/',1)[0]}/{resourceAndFrag[0]}#{frag}"
     # let the standard parser have a go at it
     parsed=urllib.parse.urlparse(url)
     ret=paths.URL(None)
@@ -158,6 +139,24 @@ def urlAssign(
         ret.host='localhost'
     ret.port=parsed.port
     path=parsed.path
+    ret._fragment=parsed.fragment # pylint: disable=protected-access # type: ignore # noqa: E501
+    if not parsed.fragment and path:
+        # check for things that should be transformed to fragments,
+        # eg, "file.txt:10-11" should be handled by RFC-5147
+        # https://datatracker.ietf.org/doc/html/rfc5147
+        resourceAndFrag=path.rsplit('/',1)[-1].split(':',1)
+        if len(resourceAndFrag)>1:
+            fileFrag=parsed.fragment\
+                .replace(',',' ')\
+                .replace(':',' ')\
+                .replace(';',' ')\
+                .split()
+            urlFrag:typing.List[str]=[]
+            if len(fileFrag)>0:
+                urlFrag.append(f"line={fileFrag[0].replace('-',',')}")
+                if len(fileFrag)>1:
+                    urlFrag.append(f"char={fileFrag[1].replace('-',',')}")
+            ret._fragment=';'.join(urlFrag) # pylint: disable=protected-access # type: ignore # noqa: E501
     if isWindowsAbsolutePath:
         path.replace('%3A',self.windowsDriveSeparator,1) # url decode where they encoded the ':' # noqa: E501 # pylint: disable=line-too-long
         ret.scheme='file'
@@ -168,7 +167,6 @@ def urlAssign(
     if path.startswith('/'):
         path=path[1:]
     ret.fullPath=path
-    ret._fragment=parsed.fragment # pylint: disable=protected-access # type: ignore # noqa: E501
     ret.fragments=dict(urllib.parse.parse_qsl(
         parsed.fragment.replace(';','&'),keep_blank_values=True))
     ret.cgi.clear()
